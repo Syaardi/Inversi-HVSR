@@ -10,7 +10,7 @@ import zipfile
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from Inversi_PSO import run_pso_inversion, compute_resolution_matrix, run_bootstrap
+from Inversi_PSO import run_pso_inversion, run_bootstrap
 from Inversi_Genetic_Algorithm import run_genetic_algorithm
 
 # --- LOAD ENVIRONMENT VARIABLES ---
@@ -34,12 +34,12 @@ st.markdown("""
 
 # ---------- Session State ----------
 defaults = {
-    'freq': None, 'amp': None, 'results': None, 'resolution': None, 'bootstrap': None,
+    'freq': None, 'amp': None, 'results': None, 'bootstrap': None,
     'is_running': False, 'method': 'PSO',
     'vs_min_str': "100, 150, 200, 250, 300", 'vs_max_str': "500, 800, 1200, 1500, 2000",
     'h_min_str': "1.0, 1.0, 1.0, 1.0", 'h_max_str': "50.0, 50.0, 50.0, 50.0",
     'qs_str': "10, 10, 10, 10, 10", 'scale_min': 0.1, 'scale_max': 5.0,
-    'fig_hvsr': None, 'fig_err': None, 'fig_vs': None, 'fig_R': None, 'csv_data': None
+    'fig_hvsr': None, 'fig_err': None, 'fig_vs': None, 'csv_data': None
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -71,40 +71,59 @@ def reset_app():
 # ---------- Sidebar ----------
 with st.sidebar:
     if GROQ_API_KEY:
-        st.caption(f"🔑 API Key terdeteksi: `{GROQ_API_KEY[:4]}...`")
+        st.caption(f"API Key terdeteksi: `{GROQ_API_KEY[:4]}...`")
     else:
-        st.error("🔑 API Key Groq KOSONG.")
+        st.error("API Key Groq KOSONG.")
 
-    st.header("📂 Load Data")
+    st.header("Load Data")
     uploaded_file = st.file_uploader(
         "Upload data HVSR (.dat/.txt)", type=['dat', 'txt'],
         disabled=st.session_state.is_running,
         help="Pilih file berisi 2 kolom: Frekuensi (Hz) dan Amplitudo H/V."
     )
+    
+    # Grafik Mentah Langsung Muncul Saat Upload
     if uploaded_file is not None and not st.session_state.is_running:
         try:
             data = np.loadtxt(uploaded_file)
             st.session_state.freq = data[:, 0]
             st.session_state.amp = data[:, 1]
             st.session_state.results = None
-            st.session_state.fig_hvsr = None
             st.session_state.fig_err = None
             st.session_state.fig_vs = None
             st.session_state.csv_data = None
+            st.session_state.bootstrap = None
             st.success("Data berhasil dimuat!")
+
+            fig_obs, ax_obs = plt.subplots(figsize=(8, 4))
+            fig_obs.patch.set_facecolor('#0e1117')
+            ax_obs.set_facecolor('#0e1117')
+            ax_obs.plot(st.session_state.freq, st.session_state.amp, color='#00d2ff', linewidth=2, label='Data Observasi')
+            ax_obs.set_xscale('log')
+            ax_obs.set_xlabel('Frekuensi (Hz)', color='white')
+            ax_obs.set_ylabel('Amplitudo (H/V)', color='white')
+            ax_obs.set_title('Kurva HVSR (Data Mentah)', color='white', fontweight='bold')
+            ax_obs.tick_params(colors='white')
+            ax_obs.grid(True, which='both', linestyle=':', color='#444', alpha=0.7)
+            leg = ax_obs.legend(facecolor='#0e1117', edgecolor='#444')
+            for t in leg.get_texts(): t.set_color("white")
+            fig_obs.tight_layout()
+            
+            st.session_state.fig_hvsr = fig_obs
         except Exception as e:
             st.error(f"Gagal membaca file: {e}")
 
     st.divider()
-    st.header("⚙️ Parameter Model")
+    st.header("Parameter Model")
 
     method = st.radio(
-        "Pilih Algoritma Optimasi", ["PSO", "Genetic Algorithm (GA)"],
+        "Pilih Algoritma Optimasi", ["Particle Swarm Optimization (PSO)", "Genetic Algorithm (GA)"],
         index=0 if st.session_state.method == "PSO" else 1,
         disabled=st.session_state.is_running,
         help="PSO: Kawanan burung. GA: Evolusi biologi."
     )
-    st.session_state.method = "PSO" if method == "PSO" else "GA"
+    # PERBAIKAN: Cek apakah string dimulai dengan "Particle" (PSO)
+    st.session_state.method = "PSO" if method.startswith("Particle") else "GA"
 
     n_layers = st.number_input(
         "Jumlah Lapisan Tanah", min_value=2, max_value=10, value=5, step=1,
@@ -113,7 +132,7 @@ with st.sidebar:
     )
     n_sed = n_layers - 1
 
-    st.subheader("🎯 Bantuan Pengisian")
+    st.subheader("Bantuan Pengisian")
     metode_input = st.radio(
         "Pilih Metode Input", 
         ["Isi Manual", "Otomatis (Rumus Cepat)", "AI (Rekomendasi Cerdas)"], 
@@ -157,7 +176,7 @@ with st.sidebar:
             return None
 
     if metode_input == "Otomatis (Rumus Cepat)":
-        if st.button("✨ Hitung Otomatis dari f0 & A0", type="secondary", disabled=st.session_state.is_running):
+        if st.button("Hitung Otomatis dari f0 & A0", type="secondary", disabled=st.session_state.is_running):
             if st.session_state.freq is None:
                 st.error("Muat data HVSR terlebih dahulu!")
             else:
@@ -188,9 +207,9 @@ with st.sidebar:
 
     elif metode_input == "AI (Rekomendasi Cerdas)":
         if not GROQ_API_KEY:
-            st.warning("⚠️ API Key Groq belum diatur.")
+            st.warning("API Key Groq belum diatur.")
         else:
-            if st.button("🤖 Minta AI Menentukan Parameter", type="secondary", disabled=st.session_state.is_running):
+            if st.button("Minta AI Menentukan Parameter", type="secondary", disabled=st.session_state.is_running):
                 if st.session_state.freq is None:
                     st.error("Muat data HVSR terlebih dahulu!")
                 else:
@@ -204,7 +223,7 @@ with st.sidebar:
                             st.session_state.qs_str = ", ".join(["10"] * n_layers)
                             st.session_state.scale_min = 0.5
                             st.session_state.scale_max = 3.0
-                            st.success("🤖 AI berhasil memberikan rekomendasi parameter!")
+                            st.success("AI berhasil memberikan rekomendasi parameter!")
 
     disabled = (metode_input != "Isi Manual") or st.session_state.is_running
 
@@ -239,7 +258,6 @@ with st.sidebar:
         help="1.73 untuk batuan kering. 1.9 - 2.2 untuk tanah jenuh air."
     )
     
-    # Teks diubah agar lebih mudah dipahami
     allow_v_inv = st.toggle(
         "Deteksi Lapisan Lembek di Bawah Tanah Keras", value=False, disabled=st.session_state.is_running,
         help="Aktifkan HANYA JIKA data menunjukkan ada lapisan lunak yang terjepit di bawah lapisan keras."
@@ -267,22 +285,21 @@ with st.sidebar:
     st.divider()
     
     if not st.session_state.is_running:
-        btn_start = st.button(f"🚀 Mulai Inversi ({st.session_state.method})", type="primary")
-        btn_bootstrap = st.button("📊 Uji Ketidakpastian (30×)", type="secondary")
-        btn_resolution = st.button("🧩 Cek Resolusi Data", type="secondary")
-        btn_reset = st.button("🔄 Reset Aplikasi", type="secondary")
+        btn_start = st.button(f"▶ Mulai Inversi ({st.session_state.method})", type="primary")
+        btn_bootstrap = st.button("⟳ Uji Ketidakpastian (30×)", type="secondary")
+        btn_reset = st.button("↺ Reset Aplikasi", type="secondary")
     else:
         st.info("⏳ Proses komputasi sedang berjalan...\nMohon tunggu, parameter dikunci.")
-        btn_start, btn_bootstrap, btn_resolution, btn_reset = False, False, False, False
+        btn_start, btn_bootstrap, btn_reset = False, False, False
 
     if btn_reset:
         reset_app()
 
 # ---------- Header Dinamis ----------
 if st.session_state.method == "PSO":
-    st.title("🌍 Inversi HVSR: Particle Swarm Optimization")
+    st.title("Inversi HVSR: Particle Swarm Optimization")
 elif st.session_state.method == "GA":
-    st.title("🌍 Inversi HVSR: Genetic Algorithm")
+    st.title("Inversi HVSR: Genetic Algorithm")
 
 # ---------- Main Area ----------
 col_plot1, col_plot2 = st.columns([2, 1])
@@ -306,7 +323,7 @@ if btn_start and st.session_state.freq is not None:
         st.error(err_msg)
     else:
         st.session_state.is_running = True
-        with st.spinner(f"⏳ Menjalankan {st.session_state.method}... Mohon tunggu."):
+        with st.spinner(f"Menjalankan {st.session_state.method}... Mohon tunggu."):
             try:
                 time.sleep(0.5) 
                 scale_bounds = (float(st.session_state.scale_min), float(st.session_state.scale_max))
@@ -393,39 +410,12 @@ if btn_start and st.session_state.freq is not None:
                 })
                 st.session_state.csv_data = df_res.to_csv(index=False).encode('utf-8')
                 
-                st.session_state.resolution = None
                 st.session_state.bootstrap = None
                 st.success(f"Inversi {st.session_state.method} Selesai!")
             except Exception as e:
                 st.error(f"Terjadi kesalahan: {e}")
             finally:
                 st.session_state.is_running = False
-
-# ---------- Resolution Matrix ----------
-if btn_resolution:
-    if st.session_state.results is None:
-        st.warning("⚠️ Anda harus menyelesaikan 'Mulai Inversi' terlebih dahulu.")
-    else:
-        with st.spinner("Menganalisis Matriks Resolusi..."):
-            try:
-                res = st.session_state.results
-                h_sed = [h for h in res['thickness'] if not (isinstance(h, float) and np.isnan(h))]
-                vs_min = parse_list(vs_min_str)
-                vs_max = parse_list(vs_max_str)
-                h_min = parse_list(h_min_str)
-                h_max = parse_list(h_max_str)
-                qs = parse_list(qs_str)
-                
-                R, names = compute_resolution_matrix(
-                    res['vs'], h_sed, res['scale'],
-                    st.session_state.freq, st.session_state.amp,
-                    qs, vs_min, vs_max, h_min, h_max,
-                    allow_v_inv, vp_vs_ratio)
-                
-                st.session_state.resolution = {'R': R, 'names': names}
-                st.success("✅ Analisis Resolusi Selesai!")
-            except Exception as e:
-                st.error(f"Gagal menghitung resolusi: {e}")
 
 # ---------- Bootstrap ----------
 if btn_bootstrap and st.session_state.freq is not None:
@@ -482,7 +472,7 @@ if st.session_state.freq is not None:
     if st.session_state.results:
         res = st.session_state.results
         
-        st.subheader(f"📊 Hasil Inversi ({res.get('method', 'PSO')})")
+        st.subheader(f"Hasil Inversi ({res.get('method', 'PSO')})")
         df_res = pd.DataFrame({
             "Lapisan": [f"Layer {i+1}" for i in range(len(res['vs']))],
             "Kecepatan Vs (m/s)": np.round(res['vs'], 2),
@@ -499,7 +489,7 @@ if st.session_state.freq is not None:
                 f"**Vp/Vs:** {vp_vs_ratio:.2f}")
 
         st.write("---")
-        st.subheader("💾 Unduh Hasil Inversi (Sekaligus)")
+        st.subheader("Unduh Hasil Inversi")
         
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "a", zipfile.ZIP_DEFLATED, False) as zip_file:
@@ -515,7 +505,7 @@ if st.session_state.freq is not None:
                 zip_file.writestr(f"profil_vs_{res.get('method', 'PSO')}.png", buf_vs.getvalue())
 
         st.download_button(
-            label="📦 Unduh Semua Hasil (ZIP)",
+            label="↓ Unduh Semua Hasil (ZIP)",
             data=zip_buffer.getvalue(),
             file_name=f"hasil_inversi_{res.get('method', 'PSO')}.zip",
             mime="application/zip",
@@ -524,68 +514,41 @@ if st.session_state.freq is not None:
         
         st.caption("Klik tombol di atas untuk mengunduh Tabel (CSV) dan Gambar (PNG) sekaligus.")
 
-        # ---- Analisis Tambahan ----
+        # ---- Analisis Tambahan (Bootstrap saja) ----
         with plot_analysis_placeholder.container():
-            res_analysis = st.session_state.resolution
             boot = st.session_state.bootstrap
-
-            if res_analysis or boot:
-                tab1, tab2 = st.tabs(["🧩 Matriks Resolusi", "📊 Sebaran Posterior"])
-
-                with tab1:
-                    if res_analysis:
-                        R = res_analysis['R']
-                        names = res_analysis['names']
-                        fig_R, ax_R = plt.subplots(figsize=(6, 5))
-                        fig_R.patch.set_facecolor('#0e1117')
-                        ax_R.set_facecolor('#0e1117')
-                        im = ax_R.imshow(R, cmap='RdBu_r', vmin=-1, vmax=1, aspect='auto')
-                        ax_R.set_xticks(range(len(names)))
-                        ax_R.set_yticks(range(len(names)))
-                        ax_R.set_xticklabels(names, rotation=45, ha='right', color='white', fontsize=8)
-                        ax_R.set_yticklabels(names, color='white', fontsize=8)
-                        ax_R.set_title('Matriks Resolusi', color='white', fontweight='bold', fontsize=10)
-                        cbar = fig_R.colorbar(im, ax=ax_R)
-                        cbar.ax.yaxis.set_tick_params(color='white')
-                        cbar.ax.set_yticklabels([f"{v:.1f}" for v in cbar.get_ticks()], color='white', fontsize=8)
-                        fig_R.tight_layout()
-                        st.pyplot(fig_R)
-                        st.caption("Diagonal terang (mendekati 1) = parameter akurat.")
-                    else:
-                        st.info("Klik '🧩 Cek Resolusi Data' untuk menganalisis.")
-
-                with tab2:
-                    if boot:
-                        cols = st.columns(2)
-                        with cols[0]:
-                            fig_h, ax_h = plt.subplots(figsize=(5, 4))
-                            fig_h.patch.set_facecolor('#0e1117')
-                            ax_h.set_facecolor('#0e1117')
-                            for i in range(n_layers):
-                                ax_h.hist(boot['vs_samples'][:, i], bins=15,
-                                          alpha=0.5, label=f"Vs {i+1}")
-                            ax_h.set_xlabel('Kecepatan Vs (m/s)', color='white')
-                            ax_h.set_ylabel('Frekuensi Muncul', color='white')
-                            ax_h.set_title('Sebaran Nilai Vs', color='white', fontweight='bold', fontsize=10)
-                            ax_h.tick_params(colors='white')
-                            ax_h.grid(True, linestyle=':', color='#444', alpha=0.7)
-                            leg = ax_h.legend(facecolor='#0e1117', edgecolor='#444', fontsize=8)
-                            for t in leg.get_texts(): t.set_color("white")
-                            fig_h.tight_layout()
-                            st.pyplot(fig_h)
-                        with cols[1]:
-                            fig_s, ax_s = plt.subplots(figsize=(5, 4))
-                            fig_s.patch.set_facecolor('#0e1117')
-                            ax_s.set_facecolor('#0e1117')
-                            ax_s.hist(boot['scale_samples'], bins=15,
-                                      color='#a29bfe', alpha=0.7)
-                            ax_s.set_xlabel('Faktor Skala', color='white')
-                            ax_s.set_ylabel('Frekuensi Muncul', color='white')
-                            ax_s.set_title('Sebaran Faktor Skala', color='white', fontweight='bold', fontsize=10)
-                            ax_s.tick_params(colors='white')
-                            ax_s.grid(True, linestyle=':', color='#444', alpha=0.7)
-                            fig_s.tight_layout()
-                            st.pyplot(fig_s)
-                        st.caption(f"{boot['n_accepted']} model dianggap valid.")
-                    else:
-                        st.info("Klik '📊 Uji Ketidakpastian (30×)' untuk menganalisis.")
+            if boot:
+                st.subheader("Sebaran Posterior")
+                cols = st.columns(2)
+                with cols[0]:
+                    fig_h, ax_h = plt.subplots(figsize=(5, 4))
+                    fig_h.patch.set_facecolor('#0e1117')
+                    ax_h.set_facecolor('#0e1117')
+                    for i in range(n_layers):
+                        ax_h.hist(boot['vs_samples'][:, i], bins=15,
+                                  alpha=0.5, label=f"Vs {i+1}")
+                    ax_h.set_xlabel('Kecepatan Vs (m/s)', color='white')
+                    ax_h.set_ylabel('Frekuensi Muncul', color='white')
+                    ax_h.set_title('Sebaran Nilai Vs', color='white', fontweight='bold', fontsize=10)
+                    ax_h.tick_params(colors='white')
+                    ax_h.grid(True, linestyle=':', color='#444', alpha=0.7)
+                    leg = ax_h.legend(facecolor='#0e1117', edgecolor='#444', fontsize=8)
+                    for t in leg.get_texts(): t.set_color("white")
+                    fig_h.tight_layout()
+                    st.pyplot(fig_h)
+                with cols[1]:
+                    fig_s, ax_s = plt.subplots(figsize=(5, 4))
+                    fig_s.patch.set_facecolor('#0e1117')
+                    ax_s.set_facecolor('#0e1117')
+                    ax_s.hist(boot['scale_samples'], bins=15,
+                              color='#a29bfe', alpha=0.7)
+                    ax_s.set_xlabel('Faktor Skala', color='white')
+                    ax_s.set_ylabel('Frekuensi Muncul', color='white')
+                    ax_s.set_title('Sebaran Faktor Skala', color='white', fontweight='bold', fontsize=10)
+                    ax_s.tick_params(colors='white')
+                    ax_s.grid(True, linestyle=':', color='#444', alpha=0.7)
+                    fig_s.tight_layout()
+                    st.pyplot(fig_s)
+                st.caption(f"{boot['n_accepted']} model dianggap valid.")
+            else:
+                st.info("Klik 'Uji Ketidakpastian (30×)' untuk menganalisis.")
