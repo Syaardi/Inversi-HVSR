@@ -175,7 +175,8 @@ with st.sidebar:
             st.error(f"AI Gagal menganalisis: {e}")
             return None
 
-    if metode_input == "Otomatis (Rumus Cepat)":
+    # PERBAIKAN: String disamakan persis dengan opsi radio button di atas
+    if metode_input == "Otomatis (memperhitungkan f0 & A0)":
         if st.button("Hitung Otomatis dari f0 & A0", type="secondary", disabled=st.session_state.is_running):
             if st.session_state.freq is None:
                 st.error("Muat data HVSR terlebih dahulu!")
@@ -205,7 +206,8 @@ with st.sidebar:
                 st.session_state.scale_max = float(max(2.0, 1.2 * A_peak))
                 st.success(f"Berhasil dihitung! f0 = {f0:.2f} Hz, Amplitudo Puncak = {A_peak:.2f}")
 
-    elif metode_input == "AI (Rekomendasi Cerdas)":
+    # PERBAIKAN: String disamakan persis dengan opsi radio button di atas
+    elif metode_input == "AI (Menganalisis Bentuk Kurva Keseluruhan)":
         if not GROQ_API_KEY:
             st.warning("API Key Groq belum diatur.")
         else:
