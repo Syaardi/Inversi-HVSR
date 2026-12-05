@@ -128,17 +128,17 @@ with st.sidebar:
     n_layers = st.number_input(
         "Jumlah Lapisan Tanah", min_value=2, max_value=10, value=5, step=1,
         disabled=st.session_state.is_running,
-        help="Total lapisan. Lapisan paling bawah = batuan dasar (Half-Space)."
+        help="Jumlah Total Lapisan, Lapisan paling bawah = batuan dasar (Half-Space)."
     )
     n_sed = n_layers - 1
 
     st.subheader("Bantuan Pengisian")
     metode_input = st.radio(
         "Pilih Metode Input", 
-        ["Isi Manual", "Otomatis (Rumus Cepat)", "AI (Rekomendasi Cerdas)"], 
+        ["Isi Manual", "Otomatis (memperhitungkan f0 & A0)", "AI (Menganalisis Bentuk Kurva Keseluruhan)"], 
         horizontal=False,
         disabled=st.session_state.is_running,
-        help="Manual: isi sendiri. Otomatis: estimasi rumus. AI: AI membaca pola kurva."
+        help="Manual: isi sendiri, Otomatis: estimasi rumus. AI: AI membaca pola kurva."
     )
 
     def ai_suggest_parameters(freq, amp, n_layers, api_key):
@@ -250,17 +250,17 @@ with st.sidebar:
     st.subheader("3. Karakteristik Batuan")
     qs_str = st.text_input(
         "Faktor Kualitas (Qs)", st.session_state.qs_str, disabled=disabled,
-        help="Angka tinggi (20-30) = batuan keras. Angka rendah (5-10) = tanah lunak."
+        help="Tebakan karakteristik batuan untuk tiap lapisan sedimen."
     )
     
     vp_vs_ratio = st.slider(
         "Rasio Vp/Vs", 1.5, 2.5, 1.73, 0.01, disabled=st.session_state.is_running,
-        help="1.73 untuk batuan kering. 1.9 - 2.2 untuk tanah jenuh air."
+        help="1.73 untuk batuan kering/keras, 1.9 - 2.2 untuk tanah jenuh air, 2.2 - 2.5 untuk tanah sangat lunak"
     )
     
     allow_v_inv = st.toggle(
-        "Deteksi Lapisan Lembek di Bawah Tanah Keras", value=False, disabled=st.session_state.is_running,
-        help="Aktifkan HANYA JIKA data menunjukkan ada lapisan lunak yang terjepit di bawah lapisan keras."
+        "Skenario khusus jika lapisan lunak berada di Bawah lapisan keras", value=False, disabled=st.session_state.is_running,
+        help="Aktifkan hanya jika adanya informasi data yang menunjukkan adanya lapisan lunak yang terdapat di bawah lapisan keras."
     )
 
     st.subheader(f"4. Pengaturan {st.session_state.method}")
@@ -376,7 +376,7 @@ if btn_start and st.session_state.freq is not None:
                 ax_e.plot(err_curve, color='#a29bfe', linewidth=2)
                 ax_e.set_xlabel('Iterasi', color='white')
                 ax_e.set_ylabel('Error', color='white')
-                ax_e.set_title('Kurva Pencarian', color='white', fontweight='bold')
+                ax_e.set_title('Kurva Iterasi', color='white', fontweight='bold')
                 ax_e.tick_params(colors='white')
                 ax_e.grid(True, linestyle=':', color='#444', alpha=0.7)
                 fig_e.tight_layout()
